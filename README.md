@@ -21,12 +21,14 @@ Then ask Claude: *"Set up my daily job search agent."*
 
 - A Notion workspace connected to Claude
 - Scheduled tasks available in your Claude app
+- For the sweep: Python 3 in the task's sandbox, and network access to `api.ashbyhq.com`, `jobs.ashbyhq.com`, `boards-api.greenhouse.io`, `api.lever.co` and `www.arbeitnow.com` (cloud sandboxes often block these until you allow them)
 
 ## What it builds
 
 1. **A profile**: your direction, what your background buys you, and your hard blockers.
 2. **Two Notion databases**: a job tracker (one row per role) and a watchlist (one row per company).
-3. **A standing prompt** for a daily scheduled task that searches, logs roles, rechecks the watchlist, drafts outreach messages (you send them, never the agent), and notifies you.
+3. **A free board sweep** (`job-search-agent-setup/scripts/job_sweep.py`): reads company boards on Ashby, Greenhouse and Lever directly, finds roles that closed or were re-posted, and ranks new roles with pay and country eligibility. No key, no cost, standard-library Python.
+4. **A standing prompt** for a daily scheduled task that searches, logs roles, rechecks the watchlist, drafts outreach messages (you send them, never the agent), and notifies you.
 
 See [`job-search-agent-setup/SKILL.md`](job-search-agent-setup/SKILL.md) for the full skill.
 

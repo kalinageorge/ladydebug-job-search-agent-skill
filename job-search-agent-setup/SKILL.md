@@ -301,10 +301,35 @@ Sections, in this order:
 10. **Salary rules**: record exactly, `Not stated` when absent, never estimate or convert.
 11. **Pay floor and culture**: flag, never exclude. Give the exact `PAY FLAG:` and `CULTURE FLAG:` prefixes.
 12. **Outreach**: the two-part format, the 200-character cap, the one-true-detail rule, the only-true-facts-about-them rule, the honest-gap rule for stretch roles, tone, and who to aim at by stage.
-13. **The source list**, numbered, with the instruction to use all of them every run and to rotate which get depth.
+13. **The source list**, numbered, with the instruction to use all of them every run and to rotate which get depth. Put the free board sweep (see "The free board sweep" below) first, ahead of any search.
 14. **Database 1 instructions**: the collection URL, query existing rows for dedup first, the full field list for a new row, how many rows to recheck, how many to backfill, and which statuses never to touch.
 15. **Database 2 instructions**: the collection URL, how many companies to add, how many to recheck oldest first, and the backfill rules.
 16. **The report**: what the summary must contain, a word limit, and the closing instruction to name the single best row to act on today, led by passion and not by CV match.
+
+### The free board sweep (add this, it is the cheapest source there is)
+
+`scripts/job_sweep.py` is a standard-library Python script that reads company boards straight from the public Ashby, Greenhouse and Lever feeds (plus Arbeitnow) and prints one compact report. It costs nothing, needs no key and writes nothing. The agent runs it in Bash at the start of every run and acts on the report.
+
+What the report contains:
+
+- **CLOSE**: tracker rows whose posting id is no longer on the company's board. This is the only reliable closed-detection; re-fetching a posting page is not.
+- **RELINK**: the same title is live under a new id (companies re-post). Point the row at the new URL instead of closing it.
+- **UPGRADE**: rows marked `Unverified` that are confirmed on the board, so they can become `Open`.
+- **Duplicates**: several rows pointing at the same posting.
+- **NEW ROLES** not in the tracker, ranked by tier, recency, pay and region, capped per company, each with pay (from the feed, or pulled from the description and marked as such), location, publish date, applicant-country eligibility, and risk flags (`MGMT?`, `LANG:<language>`, `SECTOR?:<word>`, `visa/relocation`).
+
+How the agent uses it:
+
+1. Fetch the script from this repo's raw URL (`https://raw.githubusercontent.com/<you>/<repo>/main/job-search-agent-setup/scripts/job_sweep.py`) into the sandbox. If you would rather not depend on a URL, paste it into the prompt.
+2. Query the tracker once for `url`, `Apply URL`, `Status`, `Live`, `Role`, `Company`. Make the query result large on purpose (add `Notes||Notes||Notes||Notes AS pad`) so the Notion tool saves it to a file instead of returning it inline, then pass that file's path with `--tracker`. Query the watchlist the same way for `Careers URL` and pass it with `--watchlist`.
+3. Write a small config (`exclude_slugs`, `extra_boards` as `[["ashby","slug"], ...]`, optionally your own `tier1`/`tier2`/`tier3` title regexes, `region`, `home_country`/`home_iso`) and run `python3 job_sweep.py --config cfg.json --tracker ... --watchlist ...`.
+4. Apply the CLOSE/RELINK/UPGRADE lists with a hard cap (for example 30 closures per run), only to rows whose Status is still the untouched one (`To apply`). Never touch Applied, Interviewing, Rejected or Offer rows.
+5. Take the top new roles, read the posting, apply the person's own exclusions and judgement (the script's regexes are a crude first pass, not a decision), and log up to a daily cap.
+6. If the script prints `NETWORK BLOCKED` and exits with code 2, the sandbox cannot reach the boards. Fall back to search, and say so in the summary.
+
+`python3 job_sweep.py --probe slugs.txt` takes a list of company slugs and prints which ones have a readable board on Ashby, Greenhouse or Lever. Use it to widen coverage for free.
+
+**Check the sandbox's network settings first.** Scheduled cloud runs often start with an allow-list of hosts. If `api.ashbyhq.com`, `jobs.ashbyhq.com`, `boards-api.greenhouse.io`, `api.lever.co` and `www.arbeitnow.com` are not allowed, every call fails with a 403 from the proxy. Allow those hosts in the environment's network settings, or the sweep cannot run. Test with a one-off read-only task before you rely on it.
 
 ### Rules worth copying verbatim
 
@@ -322,7 +347,8 @@ These are the ones that keep the output trustworthy:
 
 Tune these, and keep them explicit in the prompt so each run is bounded.
 
-- About 75 tool calls per run.
+- About 60 tool calls per run once the sweep does the heavy lifting (75 without it).
+- New rows per run: 20 to 40 from the sweep plus a few from search. Closures per run: up to 30.
 - Recheck 5 open rows, oldest first.
 - Backfill up to 10 passion scores, 8 salaries, 6 outreach messages.
 - Add 1 to 3 watchlist companies, recheck 3 to 5, backfill up to 5.
@@ -347,7 +373,18 @@ Things learned the hard way. Put the relevant ones into the standing prompt so e
 
 **Pages that resist automated reading.** Company board listing pages are usually rendered in the browser, so a fetch returns an empty shell. Individual posting pages usually work. Some sites block automated fetches of posting pages entirely, dev.bg and Upwork among them, which means the role still gets logged with `Live = Unverified` and a note. Welcome to the Jungle is gated past the intro, so log from the search snippet and expect no salary.
 
-**Applicant tracking system APIs are the best source of truth.** Ashby publishes a board feed at `https://api.ashbyhq.com/posting-api/job-board/<org>?includeCompensation=true`. One call returns every posting with structured compensation. The response gets truncated on large boards, so a role missing from what you read is not proof it does not exist. Say so in the salary field. Greenhouse and Lever often expose a compensation section on the posting page.
+**Applicant tracking system APIs are the best source of truth.** They are free and need no key.
+
+- Ashby: `https://api.ashbyhq.com/posting-api/job-board/<org>?includeCompensation=true`. One call returns every posting with id, title, locations, `isRemote`, `publishedAt`, `jobUrl` and structured compensation (`compensationTierSummary`). In a real tracker, about a third of the roles that were still not in it published a pay range, while the agent had been logging `Not stated` for all of them because it was reading through a summarising fetch.
+- Greenhouse: `https://boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true` (title, location, `first_published`, content). Pay is in the description text, if anywhere. The `pay_input_ranges` field is empty on many boards.
+- Lever: `https://api.lever.co/v0/postings/<slug>?mode=json` (title, categories, `workplaceType`, `createdAt`, `hostedUrl`, and `salaryRange` when published). A wrong slug returns an empty list, not an error.
+- Arbeitnow: `https://www.arbeitnow.com/api/job-board-api`, remote-friendly European roles.
+
+**Do not read big boards through a summarising fetch.** The fetch tool summarises and truncates. Across 105 Ashby boards the median response was 185 KB and 60 of them were over 150 KB (one was 3.8 MB), so most boards were read partially. A role missing from a truncated read is not proof it is gone. Read the JSON in Bash with a script instead; that is what the sweep does.
+
+**Applicant-country eligibility is not in the feed.** For Ashby it is in the posting page's `application/ld+json` block (`applicantLocationRequirements`). The country names are inconsistent (`ES`, `USA`, `US`, `Bosnia`), so normalise to ISO codes before comparing. A role that lists only countries you cannot work in is a wasted application; a role that lists your country is worth a note. No list at all means unknown, not allowed.
+
+**Closed-detection is an id diff.** If a tracked posting id is not on a board you read in full (non-empty, HTTP 200), it is closed. If the same title is live under a different id, the company re-posted it: relink. Never close on a board that errored or returned zero jobs. In a real tracker, 55% of the open-looking Ashby rows were already gone from their boards, and about one in ten of those was a re-post.
 
 **Cached copies lie about freshness.** A fetch may return a page captured weeks earlier. Check the retrieval date before concluding a role is still open, and record what the date was.
 
@@ -359,9 +396,15 @@ Things learned the hard way. Put the relevant ones into the standing prompt so e
 
 **Keep page-creation payloads small.** Creating Notion pages fails to parse when the payload gets large. Two rows per call is reliable when the notes and outreach fields are long.
 
-**Duplicates accumulate.** Dedup on `Apply URL` first, then on company plus role. The same role shows up on several boards with different URLs, so the second check matters. Expect to find duplicate rows from earlier runs and leave them for the person to clear.
+**Duplicates accumulate.** Normalise the key before comparing. The canonical key for an ATS posting is board slug plus posting id, lower-cased, so `jobs.ashbyhq.com/Clera/<id>`, `.../clera/<id>`, and `.../<id>/application` are one role. Dedup on that key first, then on `Apply URL`, then on company plus role. In a real tracker, 16% of rows were surplus duplicates caused by URL-text matching alone. A board-only link (no posting id) cannot be checked; replace it with the real posting URL when one is found. The same role shows up on several boards with different URLs, so the second check matters. Expect to find duplicate rows from earlier runs and leave them for the person to clear. When the same posting appears with conflicting `Live` values, trust the sweep.
 
-**Paid scraping tools are optional.** If the prompt names one, give it a hard ceiling: one run per session, a named actor, an expected cost, and a stop instruction if the cost comes back higher. Tell the agent what to write in the summary when the tool is not connected, so a missing tool reads as a clear line in the report and not as silence.
+**Free direct APIs come before paid scrapers.** A pay-per-result Actor that does what the Ashby feed already does costs real money for no extra coverage: at about $0.002 a result, reading 105 boards unfiltered is around $6.50 a run, and even a one-day filter is roughly $0.19. The direct API gives the same postings for nothing and also includes the pay range. Keep paid tools for what has no free route (LinkedIn search, for example).
+
+**Paid scraping tools are optional.** If the prompt names one, give it a hard ceiling: one run per session, a named actor, an expected cost, and a stop instruction if the cost comes back higher. Prefer Actors with limited permissions, and refuse any that ask for full account access. Tell the agent what to write in the summary when the tool is not connected, so a missing tool reads as a clear line in the report and not as silence.
+
+**A connector that is not attached does not run.** An instruction to use a connector the scheduled task was never given fails silently every day. Check the task's connector list when you write the prompt.
+
+**Replacing a scheduled task's prompt replaces the whole config.** A partial update can wipe the model and session settings. Re-send the full config, and read the live prompt before editing because the person may have changed it.
 
 ---
 
