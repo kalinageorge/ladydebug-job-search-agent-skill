@@ -388,6 +388,8 @@ Things learned the hard way. Put the relevant ones into the standing prompt so e
 
 **Cached copies lie about freshness.** A fetch may return a page captured weeks earlier. Check the retrieval date before concluding a role is still open, and record what the date was.
 
+**A fetched or searched page is not proof a role is open.** In one real run, five of seven roles logged as `Open` from a page fetch and search snippets turned out to be gone: two redirected to the board with `?error=true`, one returned 404, one redirected to the careers home page. The fetch tool had returned stored copies. Tell the agent: when the board sweep cannot run, log every new role as `Unverified` with a note that it was not confirmed live, use `Open` only when the fetch shows today's retrieval date and an active apply form, and never name a role "best to act on today" unless it was confirmed live. You can check a link yourself with `curl -sL -o /dev/null -w "%{url_effective}"`; a redirect to the board root or an `error=true` query means the posting is gone.
+
 **Board indexes are better than single postings for live checks.** To find out whether a role closed, read the company's board and look for the title. A single posting page often still renders an apply form after the role is gone.
 
 **Founder hiring posts are low yield.** Searches for recent public hiring posts return results years old. Run the search, expect nothing, and say "none found" in the summary when that is the truth.
